@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Orbit Simulator (Energy + Speed Control + Real-time E)</title>
+<style>
+  body { font-family: sans-serif; text-align: center; background: #eef; }
+  #canvas { background: white; border: 1px solid black; }
+  .slider-container { margin: 10px; }
+</style>
+</head>
+<body>
+
+<h2>軌道シミュレーション（エネルギー判定 + スピード調整 + E表示 + 円軌道ボタン）</h2>
+
+初期距離 r:
+<input id="r0" type="number" value="200">
+初期速度 v:
+<input id="v0" type="number" value="1.5">
+初期速度方向（度）:
+<input id="angle0" type="number" value="90">
+GM:
+<input id="GM" type="number" value="1000">
+<button onclick="startSim()">開始</button>
+<button onclick="setCircularVelocity()">円軌道の速度をセット</button>
+
+<p id="info"></p>
+<p id="Einfo"></p>
+
+<div class="slider-container">
+  速度倍率：<span id="speedLabel">1.0</span> ×  
+  <input id="speedSlider" type="range" min="0.1" max="10" step="0.1" value="1"
+         oninput="updateSpeed()">
+</div>
+
+<canvas id="canvas" width="600" height="600"></canvas>
+
+<script>
+let ctx, W=600, H=600;
+let x, y, vx, vy, GM;
+let trail = [];
+let timeScale = 1.0;
+
+// ★ 追加：円軌道の速度を計算する関数
+function setCircularVelocity(){
+    let r0 = Number(document.getElementById("r0").value);
+    let GM = Number(document.getElementById("GM").value);
+
+    let v_circle = Math.sqrt(GM / r0);
+
+    document.getElementById("v0").value = v_circle.toFixed(5);
+
+    alert("円軌道になる速度: v = " + v_circle.toFixed(5));
+}
+
+function updateSpeed(){
+    timeScale = Number(document.getElementById("speedSlider").value);
+    document.getElementById("speedLabel").innerText = timeScale.toFixed(1);
+}
+
+function startSim(){
+    let r0 = Number(document.getElementById("r0").value);
+    let v0 = Number(document.getElementById("v0").value);
+    let angle = Number(document.getElementById("angle0").value)*Math.PI/180;
+    GM = Number(document.getElementById("GM").value);
+
+    x = r0;
+    y = 0;
+
+    vx = v0 * Math.cos(angle);
+    vy = v0 * Math.sin(angle);
+
+    trail = [];
+
+    computeEnergyInfo(r0, v0);
+    animate();
+}
+
+function computeEnergyInfo(r, v){
+    let E = 0.5*v*v - GM/r;
+
+    let angle = Number(document.getElementById("angle0").value)*Math.PI/180;
+    let v_t = v * Math.sin(angle);
+    let h = r * v_t;
+
+    let e = Math.sqrt(1 + (2*E*h*h)/(GM*GM));
+
+    let orbitType = "";
+    if(E < 0) orbitType = "楕円軌道（束縛）";
+    else if(E === 0) orbitType = "放物線軌道（脱出ぎりぎり）";
+    else orbitType = "双曲線軌道（非束縛）";
+
+    document.getElementById("info").innerHTML =
+        `初期エネルギー E = ${E.toFixed(3)}<br>
+         初期離心率 e = ${e.toFixed(3)}<br>
+         軌道の種類: <b>${orbitType}</b>`;
+}
+
+function animate(){
+    ctx = document.getElementById("canvas").getContext("2d");
+    simulateStep();
+    draw();
+    requestAnimationFrame(animate);
+}
+
+function simulateStep(){
+    let dt = 0.1 * timeScale;
+
+    let r = Math.sqrt(x*x + y*y);
+    let ax = -GM * x / (r*r*r);
+    let ay = -GM * y / (r*r*r);
+
+    vx += ax*dt;
+    vy += ay*dt;
+
+    x += vx*dt;
+    y += vy*dt;
+
+    trail.push([x,y]);
+    if(trail.length > 3000) trail.shift();
+
+    // ★ エネルギーのリアルタイム表示
+    let v = Math.sqrt(vx*vx + vy*vy);
+    let E = 0.5*v*v - GM/r;
+
+    document.getElementById("Einfo").innerHTML =
+        `現在のエネルギー E = ${E.toFixed(3)}`;
+}
+
+function draw(){
+    ctx.clearRect(0,0,W,H);
+
+    ctx.save();
+    ctx.translate(W/2,H/2);
+    ctx.scale(1,-1);
+
+    ctx.fillStyle="orange";
+    ctx.beginPath();
+    ctx.arc(0,0,8,0,2*Math.PI);
+    ctx.fill();
+
+    ctx.strokeStyle="blue";
+    ctx.beginPath();
+    for(let i=0;i<trail.length;i++){
+        let p = trail[i];
+        ctx.lineTo(p[0], p[1]);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle="red";
+    ctx.beginPath();
+    ctx.arc(x,y,4,0,2*Math.PI);
+    ctx.fill();
+
+    ctx.restore();
+}
+</script>
+
+</body>
+</html>

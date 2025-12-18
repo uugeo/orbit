@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Full Physics Orbit Simulator (Auto-scale U_eff)</title>
+
+<style>
+  body { background:#eef; font-family: sans-serif; }
+  #container { display: flex; margin-top:10px; }
+  #orbitCanvas { background:white; border:1px solid black; }
+  #ueffCanvas { background:white; border:1px solid black; margin-left:10px; }
+  .panel { margin-top:10px; }
+</style>
+</head>
+
+<body>
+
+<h2>★軌道シミュレーション（楕円／放物線／双曲線 ＋ RK4 ＋ U_eff 自動スケール）</h2>
+
+<div id="container">
+  <canvas id="orbitCanvas" width="600" height="600"></canvas>
+  <canvas id="ueffCanvas" width="400" height="250"></canvas>
+</div>
+
+<div class="panel">
+  初期距離 r:<input id="r0" type="number" value="200">
+  初期速度 v:<input id="v0" type="number" value="1.5">
+  初期角度（度）:<input id="angle0" type="number" value="90">
+  GM:<input id="GM" type="number" value="1000">
+
+  <button onclick="startSim()">開始</button>
+  <button onclick="setCircular()">円軌道速度</button>
+  <button onclick="setEscape()">脱出速度</button>
+
+  <br><br>
+  ズーム倍率：<span id="zoomLabel">1.0</span> ×
+  <input id="zoomSlider" type="range" min="0.1" max="5" step="0.1" value="1"
+         oninput="updateZoom()">
+
+  <br>
+  時間倍率：<span id="speedLabel">1.0</span> ×
+  <input id="speedSlider" type="range" min="0.1" max="10" step="0.1" value="1"
+         oninput="updateSpeed()">
+</div>
+
+<h3>物理量</h3>
+<div id="info"></div>
+<div id="Einfo"></div>
+<div id="Linfo"></div>
+<div id="einfo"></div>
+
+<script>
+// ====================== キャンバス ======================
+const orbit = document.getElementById("orbitCanvas");
+const ueff = document.getElementById("ueffCanvas");
+const octx = orbit.getContext("2d");
+const uctx = ueff.getContext("2d");
+
+let x, y, vx, vy, GM;
+let zoom = 1.0;
+let timeScale = 1.0;
+let trail = [];
+
+// ====================== UI ======================
+function updateZoom(){
+    zoom = Number(document.getElementById("zoomSlider").value);
+    document.getElementById("zoomLabel").innerText = zoom.toFixed(1);
+}
+function updateSpeed(){
+    timeScale = Number(document.getElementById("speedSlider").value);
+    document.getElementById("speedLabel").innerText = timeScale.toFixed(1);
+}
+
+function setCircular(){
+    let r0 = Number(document.getElementById("r0").value);
+    let GM = Number(document.getElementById("GM").value);
+    let v = Math.sqrt(GM / r0);
+    document.getElementById("v0").value = v.toFixed(5);
+    alert("円軌道速度 = " + v.toFixed(5));
+}
+function setEscape(){
+    let r0 = Number(document.getElementById("r0").value);
+    let GM = Number(document.getElementById("GM").value);
+    let v = Math.sqrt(2*GM / r0);
+    document.getElementById("v0").value = v.toFixed(5);
+    alert("脱出（放物線）速度 = " + v.toFixed(5));
+}
+
+// ====================== 初期化 ======================
+function startSim(){
+    let r0 = Number(document.getElementById("r0").value);
+    let v0 = Number(document.getElementById("v0").value);
+    let angle = Number(document.getElementById("angle0").value) * Math.PI/180;
+
+    GM = Number(document.getElementById("GM").value);
+
+    x = r0;
+    y = 0;
+    vx = v0 * Math.cos(angle);
+    vy = v0 * Math.sin(angle);
+
+    trail = [];
+    requestAnimationFrame(loop);
+}
+
+// ====================== メインループ ======================
+function loop(){
+    updatePhysicsRK4();
+    drawOrbit();
+    drawUeff();
+    requestAnimationFrame(loop);
+}
+
+// ====================== RK4 高精度積分 ======================
+function updatePhysicsRK4(){
+    let dt = 0.05 * timeScale;
+
+    function ax(x,y){ let r=Math.sqrt(x*x+y*y); return -GM*x/(r*r*r); }
+    function ay(x,y){ let r=Math.sqrt(x*x+y*y); return -GM*y/(r*r*r); }
+
+    // RK4
+    let k1vx = ax(x,y)*dt,      k1vy = ay(x,y)*dt;
+    let k1x  = vx*dt,           k1y  = vy*dt;
+
+    let k2vx = ax(x+k1x/2, y+k1y/2)*dt;
+    let k2vy = ay(x+k1x/2, y+k1y/2)*dt;
+    let k2x  = (vx+k1vx/2)*dt;
+    let k2y  = (vy+k1vy/2)*dt;
+
+    let k3vx = ax(x+k2x/2, y+k2y/2)*dt;
+    let k3vy = ay(x+k2x/2, y+k2y/2)*dt;
+    let k3x  = (vx+k2vx/2)*dt;
+    let k3y  = (vy+k2vy/2)*dt;
+
+    let k4vx = ax(x+k3x, y+k3y)*dt;
+    let k4vy = ay(x+k3x, y+k3y)*dt;
+    let k4x  = (vx+k3vx)*dt;
+    let k4y  = (vy+k3vy)*dt;
+
+    vx += (k1vx + 2*k2vx + 2*k3vx + k4vx)/6;
+    vy += (k1vy + 2*k2vy + 2*k3vy + k4vy)/6;
+    x  += (k1x  + 2*k2x  + 2*k3x  + k4x )/6;
+    y  += (k1y  + 2*k2y  + 2*k3y  + k4y )/6;
+
+    trail.push([x,y]);
+    if(trail.length > 5000) trail.shift();
+}
+
+// ====================== 軌道描画 ======================
+function drawOrbit(){
+    octx.clearRect(0,0,600,600);
+    octx.save();
+    octx.translate(300,300);
+    octx.scale(zoom,-zoom);
+
+    // 太陽
+    octx.fillStyle="orange";
+    octx.beginPath();
+    octx.arc(0,0,5,0,2*Math.PI);
+    octx.fill();
+
+    // 物理量
+    let r = Math.hypot(x,y);
+    let v = Math.hypot(vx,vy);
+    let K = 0.5*v*v;
+    let U = -GM/r;
+    let E = K + U;
+    let L = x*vy - y*vx;
+    let e = Math.sqrt(1 + (2*E*L*L)/(GM*GM));
+
+    let orbitType = (e<1 ? "楕円" : (e==1?"放物線":"双曲線"));
+    let color = (e<1 ? "blue" : (e==1?"green":"red"));
+
+    // 近日点検出
+    if(trail.length>3){
+        let r0 = Math.hypot(trail[trail.length-3][0], trail[trail.length-3][1]);
+        let r1 = Math.hypot(trail[trail.length-2][0], trail[trail.length-2][1]);
+        let r2 = Math.hypot(trail[trail.length-1][0], trail[trail.length-1][1]);
+
+        if(r1 < r0 && r1 < r2){
+            octx.fillStyle="red";
+            octx.beginPath();
+            octx.arc(trail[trail.length-2][0], trail[trail.length-2][1], 4/zoom, 0,2*Math.PI);
+            octx.fill();
+        }
+    }
+
+    // 軌跡
+    octx.strokeStyle = color;
+    octx.beginPath();
+    for(let p of trail) octx.lineTo(p[0],p[1]);
+    octx.stroke();
+
+    // 惑星
+    octx.fillStyle="black";
+    octx.beginPath();
+    octx.arc(x,y,4/zoom,0,2*Math.PI);
+    octx.fill();
+
+    octx.restore();
+
+    document.getElementById("info").innerHTML =
+      `r = ${r.toFixed(3)}　v = ${v.toFixed(3)}`;
+    document.getElementById("Einfo").innerHTML =
+      `K=${K.toFixed(3)}　U=${U.toFixed(3)}　E=${E.toFixed(3)}`;
+    document.getElementById("Linfo").innerHTML =
+      `角運動量 L = ${L.toFixed(3)}（保存）`;
+    document.getElementById("einfo").innerHTML =
+      `<span style="color:${color}; font-size:22px;">e = ${e.toFixed(3)} → ${orbitType}</span>`;
+}
+
+// ====================== U_eff(r) + E（水平方向） 自動スケール ======================
+function drawUeff(){
+    uctx.clearRect(0,0,400,250);
+
+    let L = x*vy - y*vx;
+
+    // 現在の r, E
+    let rNow = Math.sqrt(x*x + y*y);
+    let vNow = Math.sqrt(vx*vx + vy*vy);
+    let ENow = 0.5*vNow*vNow - GM/rNow;
+
+    // ---- r の自動可視範囲 ----
+    let rMax = Math.max(rNow * 1.5, 300);
+    if(ENow >= 0){
+        rMax = Math.max(rNow * 3, 600);
+    }
+    let rMin = 1;
+    let scaleX = 400 / rMax;
+
+    // ---- U_eff の自動スケール ----
+    let Umin = 9999, Umax = -9999;
+
+    for(let rr = 2; rr <= rMax; rr++){
+        let Ueff = L*L/(2*rr*rr) - GM/rr;
+        if(Ueff < Umin) Umin = Ueff;
+        if(Ueff > Umax) Umax = Ueff;
+    }
+
+    // 中心付近の発散対策
+    if(Umax > 50) Umax = 50;
+    if(Umin < -50) Umin = -50;
+
+    Umax += 2;
+    Umin -= 2;
+
+    function Uy(U){
+        return 20 + (Umax - U) * (200/(Umax - Umin));
+    }
+
+    // ---- U_eff(r) 曲線 ----
+    uctx.strokeStyle="black";
+    uctx.beginPath();
+    for(let rr = 2; rr <= rMax; rr++){
+        let Ueff = L*L/(2*rr*rr) - GM/rr;
+        let xx = rr * scaleX;
+        let yy = Uy(Ueff);
+
+        if(rr == 2) uctx.moveTo(xx,yy);
+        else uctx.lineTo(xx,yy);
+    }
+    uctx.stroke();
+
+    // ---- E の水平線 ----
+    let Ey = Uy(ENow);
+    uctx.strokeStyle="red";
+    uctx.beginPath();
+    uctx.moveTo(0,Ey);
+    uctx.lineTo(400,Ey);
+    uctx.stroke();
+
+    // ---- r のマーカー ----
+    let rx = rNow * scaleX;
+    uctx.fillStyle="black";
+    uctx.beginPath();
+    uctx.arc(rx, Ey, 5, 0,2*Math.PI);
+    uctx.fill();
+
+    // ---- ラベル ----
+    uctx.fillStyle="black";
+    uctx.fillText("U_eff(r)（自動スケール）", 10, 15);
+    uctx.fillText(`E = ${ENow.toFixed(3)}`, 10, 245);
+}
+
+</script>
+
+</body>
+</html>

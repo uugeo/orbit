@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Orbit Simulator - Full Physics Version</title>
+<style>
+  body { font-family: sans-serif; text-align: center; background: #eef; }
+  #canvas, #Ecanvas { background: white; border: 1px solid black; }
+  .slider-container { margin: 10px; }
+</style>
+</head>
+<body>
+
+<h2>軌道シミュレーション（角運動量保存・エネルギー内訳表示つき）</h2>
+
+初期距離 r:
+<input id="r0" type="number" value="200">
+初期速度 v:
+<input id="v0" type="number" value="1.5">
+初期方向（度）:
+<input id="angle0" type="number" value="90">
+GM:
+<input id="GM" type="number" value="1000">
+
+<button onclick="startSim()">開始</button>
+<button onclick="setCircularVelocity()">円軌道速度</button>
+<button onclick="setEscapeVelocity()">脱出速度</button>
+
+<p id="info"></p>
+<p id="Einfo"></p>
+<p id="Linfo"></p>
+
+<div class="slider-container">
+  速度倍率：<span id="speedLabel">1.0</span> ×  
+  <input id="speedSlider" type="range" min="0.1" max="10" step="0.1" value="1"
+         oninput="updateSpeed()">
+</div>
+
+<canvas id="canvas" width="600" height="600"></canvas>
+
+<h3>エネルギー E(t) の時間変化</h3>
+<canvas id="Ecanvas" width="600" height="200"></canvas>
+
+<script>
+let ctx, Ectx;
+let W=600, H=600;
+let x, y, vx, vy, GM;
+let trail = [];
+let timeScale = 1.0;
+let Ehistory = [];
+
+// ======================= 速度倍率 =======================
+function updateSpeed(){
+    timeScale = Number(document.getElementById("speedSlider").value);
+    document.getElementById("speedLabel").innerText = timeScale.toFixed(1);
+}
+
+// ======================= 円軌道速度 =======================
+function setCircularVelocity(){
+    let r0 = Number(document.getElementById("r0").value);
+    let GM = Number(document.getElementById("GM").value);
+    let v = Math.sqrt(GM/r0);
+    document.getElementById("v0").value = v.toFixed(5);
+    alert("円軌道速度 v = " + v.toFixed(5));
+}
+
+// ======================= 放物線(脱出)速度 =======================
+function setEscapeVelocity(){
+    let r0 = Number(document.getElementById("r0").value);
+    let GM = Number(document.getElementById("GM").value);
+    let v = Math.sqrt(2*GM/r0);
+    document.getElementById("v0").value = v.toFixed(5);
+    alert("脱出速度 v = " + v.toFixed(5));
+}
+
+// ======================= 初期化 =======================
+function startSim(){
+    let r0 = Number(document.getElementById("r0").value);
+    let v0 = Number(document.getElementById("v0").value);
+    let angle = Number(document.getElementById("angle0").value) * Math.PI/180;
+    GM = Number(document.getElementById("GM").value);
+
+    x = r0;
+    y = 0;
+    vx = v0 * Math.cos(angle);
+    vy = v0 * Math.sin(angle);
+
+    trail = [];
+    Ehistory = [];
+
+    computeInitialValues(r0, v0);
+    animate();
+}
+
+// ======================= 初期物理量表示 =======================
+function computeInitialValues(r, v){
+    let K = 0.5 * v * v;
+    let U = -GM / r;
+    let E = K + U;
+
+    document.getElementById("info").innerHTML =
+        `初期: K = ${K.toFixed(3)}, U = ${U.toFixed(3)}, E = ${E.toFixed(3)}`;
+}
+
+// ======================= メインループ =======================
+function animate(){
+    ctx = document.getElementById("canvas").getContext("2d");
+    Ectx = document.getElementById("Ecanvas").getContext("2d");
+
+    simulate();
+    drawOrbit();
+    drawEnergyGraph();
+
+    requestAnimationFrame(animate);
+}
+
+// ======================= 1ステップ =======================
+function simulate(){
+    let dt = 0.1 * timeScale;
+    let r = Math.sqrt(x*x + y*y);
+
+    let ax = -GM * x / (r*r*r);
+    let ay = -GM * y / (r*r*r);
+
+    vx += ax*dt;
+    vy += ay*dt;
+
+    x += vx*dt;
+    y += vy*dt;
+
+    trail.push([x,y]);
+    if(trail.length > 3000) trail.shift();
+
+    // エネルギー内訳計算
+    let v = Math.sqrt(vx*vx + vy*vy);
+    let K = 0.5 * v*v;
+    let U = -GM / r;
+    let E = K + U;
+    Ehistory.push(E);
+
+    // 角運動量 L = x*vy − y*vx
+    let L = x*vy - y*vx;
+
+    document.getElementById("Einfo").innerHTML =
+        `K = ${K.toFixed(3)}, U = ${U.toFixed(3)}, E = ${E.toFixed(3)}`;
+
+    document.getElementById("Linfo").innerHTML =
+        `角運動量 L = ${L.toFixed(3)}（保存量）`;
+}
+
+// ======================= 軌道描画（離心率カラー） =======================
+function drawOrbit(){
+    ctx.clearRect(0,0,W,H);
+    ctx.save();
+    ctx.translate(W/2,H/2);
+    ctx.scale(1,-1);
+
+    // 太陽
+    ctx.fillStyle="orange";
+    ctx.beginPath();
+    ctx.arc(0,0,8,0,2*Math.PI);
+    ctx.fill();
+
+    // 軌道の離心率 e 計算
+    let r = Math.sqrt(x*x + y*y);
+    let v = Math.sqrt(vx*vx + vy*vy);
+    let E = 0.5*v*v - GM/r;
+    let L = x*vy - y*vx;
+    let e = Math.sqrt(1 + (2*E*L*L)/(GM*GM));
+
+    // 色指定
+    let color = (e < 1) ? "blue" : (e === 1 ? "green" : "red");
+
+    // 軌跡
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    for(let p of trail){
+        ctx.lineTo(p[0], p[1]);
+    }
+    ctx.stroke();
+
+    // 惑星
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(x,y,4,0,2*Math.PI);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// ======================= エネルギーグラフ =======================
+function drawEnergyGraph(){
+    Ectx.clearRect(0,0,600,200);
+
+    Ectx.beginPath();
+    for(let i=0; i<Ehistory.length; i++){
+        let y = 100 - Ehistory[i] * 5;
+        if(i === 0) Ectx.moveTo(0, y);
+        else Ectx.lineTo(i, y);
+    }
+
+    Ectx.strokeStyle = "purple";
+    Ectx.stroke();
+}
+</script>
+
+</body>
+</html>
